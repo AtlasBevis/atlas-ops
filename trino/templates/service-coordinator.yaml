@@ -1,4 +1,7 @@
-{{- $coordinatorJmx := merge .Values.jmx.coordinator (omit .Values.jmx "coordinator" "worker") -}}
+{{- $coordinatorJmx := include "trino.roleConfig" (dict "block" .Values.jmx "role" "coordinator") | fromYaml -}}
+{{- include "trino.checkServiceOverrides" (dict "role" "coordinator" "overrides" .Values.service.coordinator "supported" (list "annotations" "appProtocols" "type" "nodePort" "loadBalancerSourceRanges")) -}}
+{{- $coordinatorService := include "trino.roleConfig" (dict "block" .Values.service "role" "coordinator") | fromYaml -}}
+{{- $appProtocols := $coordinatorService.appProtocols | default dict -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -8,28 +11,41 @@ metadata:
     {{- include "trino.labels" . | nindent 4 }}
     app.kubernetes.io/component: coordinator
   annotations:
-    {{- toYaml .Values.service.annotations | nindent 4 }}
+    {{- toYaml $coordinatorService.annotations | nindent 4 }}
 spec:
-  type: {{ .Values.service.type }}
+  type: {{ $coordinatorService.type }}
+  {{- with $coordinatorService.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   ports:
     - port: {{ .Values.service.port }}
       targetPort: http
       protocol: TCP
       name: http
-      {{- if .Values.service.nodePort }}
-      nodePort: {{ .Values.service.nodePort }}
+      {{- with index $appProtocols "http" }}
+      appProtocol: {{ . }}
+      {{- end }}
+      {{- if $coordinatorService.nodePort }}
+      nodePort: {{ $coordinatorService.nodePort }}
       {{- end }}
     {{- if .Values.server.config.https.enabled }}
     - port: {{ .Values.server.config.https.port }}
       targetPort: https
       protocol: TCP
       name: https
+      {{- with index $appProtocols "https" }}
+      appProtocol: {{ . }}
+      {{- end }}
     {{- end }}
     {{- if $coordinatorJmx.exporter.enabled }}
     - port: {{ $coordinatorJmx.exporter.port }}
       targetPort: jmx-exporter
       protocol: TCP
       name: jmx-exporter
+      {{- with index $appProtocols "jmx-exporter" }}
+      appProtocol: {{ . }}
+      {{- end }}
       {{- if $coordinatorJmx.exporter.nodePort }}
       nodePort: {{ $coordinatorJmx.exporter.nodePort }}
       {{- end }}
@@ -39,6 +55,9 @@ spec:
       name: {{ $value.name }}
       targetPort: {{ $value.port }}
       protocol: {{ $value.protocol }}
+      {{- with index $appProtocols $value.name }}
+      appProtocol: {{ . }}
+      {{- end }}
       {{- if $value.nodePort }}
       nodePort: {{ $value.nodePort }}
       {{- end }}

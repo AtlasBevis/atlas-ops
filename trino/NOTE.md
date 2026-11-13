@@ -17,7 +17,7 @@ helm repo update
 3. Pull chart
 
 ```sh
-helm pull trino/trinoo --version 1.42.2 --untar
+helm pull trino/trinoo --version 1.45.0 --untar
 ```
 
 ## Images

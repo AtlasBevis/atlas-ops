@@ -60,7 +60,7 @@ server:
     # -- Trino supports multiple [authentication
     # types](https://trino.io/docs/current/security/authentication-types.html):
     # PASSWORD, CERTIFICATE, OAUTH2, JWT, KERBEROS, HEADER.
-    authenticationType: ""
+    authenticationType: "PASSWORD,OAUTH2"
     query:
       maxMemory: "4GB"
   exchangeManager: {}
@@ -86,18 +86,30 @@ server:
   # ```
 
   workerExtraConfig: ""
-  coordinatorExtraConfig: ""
+  coordinatorExtraConfig: |
+    discovery.uri=http://localhost:8081
+    web-ui.authentication.type=oauth2
+    http-server.authentication.oauth2.issuer=https://login.microsoftonline.com/${ENV:TRINO_TENANT_ID}/v2.0
+    http-server.authentication.oauth2.client-id=${ENV:TRINO_CLIENT_ID}
+    http-server.authentication.oauth2.client-secret=${ENV:TRINO_CLIENT_SECRET}
+    http-server.authentication.oauth2.scopes=openid,profile,email
+    http-server.authentication.oauth2.principal-field=preferred_username
+    http-server.authentication.oauth2.oidc.discovery=true
+
+    # Map user@company.com -> user
+    http-server.authentication.oauth2.user-mapping.pattern=(.*)@.*
+
   # server.autoscaling -- Configure [Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
   # for workers (`server.keda.enabled` must be `false`).
   autoscaling:
     enabled: true
-    maxReplicas: 5
+    maxReplicas: 6
     # -- Target average CPU utilization, represented as a percentage of requested CPU. To disable scaling based on CPU,
     # set to an empty string.
-    targetCPUUtilizationPercentage: 50
+    targetCPUUtilizationPercentage: 70
     # -- Target average memory utilization, represented as a percentage of requested memory. To disable scaling
     # based on memory, set to an empty string.
-    targetMemoryUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: ""
     behavior: {}
     # server.autoscaling.behavior -- Configuration for scaling up and down.
     # @raw

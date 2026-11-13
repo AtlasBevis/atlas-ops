@@ -1,7 +1,7 @@
-{{- $coordinatorJmx := merge .Values.jmx.coordinator (omit .Values.jmx "coordinator" "worker") -}}
-{{- $workerJmx := merge .Values.jmx.worker (omit .Values.jmx "coordinator" "worker") -}}
-{{- $coordinatorServiceMonitor := merge .Values.serviceMonitor.coordinator (omit .Values.serviceMonitor "coordinator" "worker") -}}
-{{- $workerServiceMonitor := merge .Values.serviceMonitor.worker (omit .Values.serviceMonitor "coordinator" "worker") -}}
+{{- $coordinatorJmx := include "trino.roleConfig" (dict "block" .Values.jmx "role" "coordinator") | fromYaml -}}
+{{- $workerJmx := include "trino.roleConfig" (dict "block" .Values.jmx "role" "worker") | fromYaml -}}
+{{- $coordinatorServiceMonitor := include "trino.roleConfig" (dict "block" .Values.serviceMonitor "role" "coordinator") | fromYaml -}}
+{{- $workerServiceMonitor := include "trino.roleConfig" (dict "block" .Values.serviceMonitor "role" "worker") | fromYaml -}}
 {{- if or $coordinatorJmx.exporter.enabled $coordinatorServiceMonitor.enabled $workerJmx.exporter.enabled $workerServiceMonitor.enabled -}}
 apiVersion: v1
 kind: Pod
@@ -21,18 +21,30 @@ spec:
       image: {{ include "trino.image" . }}
       command: ["/bin/bash", "-c"]
       args:
-        - curl -s {{ include "trino.fullname" . }}.{{ .Release.Namespace }}:{{ $coordinatorJmx.exporter.port }}/metrics | grep -q trino
+        - '[[ "$(curl -s {{ include "trino.fullname" . }}.{{ .Release.Namespace }}:{{ $coordinatorJmx.exporter.port }}/metrics)" == *trino* ]]'
     {{- end }}
-    {{- if $workerJmx.exporter.port }}
+    {{- if $workerJmx.exporter.enabled }}
     - name: trino-jmx-worker
       image: {{ include "trino.image" . }}
       command: ["/bin/bash", "-c"]
       args:
-        - curl -s {{ include "trino.fullname" . }}-worker.{{ .Release.Namespace }}:{{ $workerJmx.exporter.port }}/metrics | grep -q trino
+        - '[[ "$(curl -s {{ include "trino.fullname" . }}-worker.{{ .Release.Namespace }}:{{ $workerJmx.exporter.port }}/metrics)" == *trino* ]]'
+    {{- end }}
+    {{- if and $coordinatorServiceMonitor.enabled $coordinatorServiceMonitor.openMetrics.enabled (not $coordinatorServiceMonitor.openMetrics.authSecret) }}
+    - name: trino-open-metrics-coordinator
+      image: {{ include "trino.image" . }}
+      command: ["/bin/bash", "-c"]
+      args:
+        - >-
+          [[ "$(curl --silent --show-error --fail --insecure
+          --user {{ printf "%s:%s" $coordinatorServiceMonitor.openMetrics.username $coordinatorServiceMonitor.openMetrics.password | quote }}
+          {{ if .Values.server.config.https.enabled }}https://{{ include "trino.fullname" . }}.{{ .Release.Namespace }}:{{ .Values.server.config.https.port }}{{ else }}http://{{ include "trino.fullname" . }}.{{ .Release.Namespace }}:{{ .Values.service.port }}{{ end }}{{ $coordinatorServiceMonitor.openMetrics.path }})"
+          == *trino* ]]
     {{- end }}
     {{- if $coordinatorServiceMonitor.enabled }}
     - name: service-monitor-coordinator
-      image: python:3-slim
+      image: {{ include "trino.testImage" (dict "context" $ "image" .Values.testImages.python) }}
+      imagePullPolicy: {{ .Values.testImages.python.pullPolicy }}
       command: [ "python", "/tests/test.py" ]
       args: ["{{ include "trino.fullname" . }}"]
       volumeMounts:
@@ -41,7 +53,8 @@ spec:
     {{- end }}
     {{- if $workerServiceMonitor.enabled }}
     - name: service-monitor-worker
-      image: python:3-slim
+      image: {{ include "trino.testImage" (dict "context" $ "image" .Values.testImages.python) }}
+      imagePullPolicy: {{ .Values.testImages.python.pullPolicy }}
       command: ["python", "/tests/test.py"]
       args: ["{{ include "trino.fullname" . }}-worker"]
       volumeMounts:
@@ -76,6 +89,7 @@ data:
 
     logger = logging.getLogger(__name__)
     target_service = sys.argv[1]
+    deadline = time.monotonic() + 180
     url = f"http://prometheus-operator-kube-p-prometheus:9090/api/v1/targets?scrapePool=serviceMonitor/{{ .Release.Namespace }}/{target_service}/0&state=active"
     while True:
       try:
@@ -87,13 +101,31 @@ data:
           continue
 
       try:
-        service_name = data["data"]["activeTargets"][0]["discoveredLabels"]["__meta_kubernetes_service_name"]
+        target = data["data"]["activeTargets"][0]
+        service_name = target["discoveredLabels"]["__meta_kubernetes_service_name"]
       except (KeyError, IndexError) as e:
         logger.warning("Invalid Prometheus response: ", e)
         time.sleep(2)  # Retry after 2 seconds
         continue
 
-      if service_name == target_service:
-        logger.info(f"Found expected service '{service_name}' in Prometheus targets!")
+      if service_name != target_service:
+        time.sleep(2)  # Retry after 2 seconds
+        continue
+
+      # A target Prometheus discovered but cannot read is still listed as
+      # active, so discovery alone says nothing about whether the scrape
+      # works. An authentication or authorization failure shows up here, and
+      # so does a pod that has not finished starting, which is why this waits
+      # for the target to come up rather than failing the first time it is
+      # down.
+      health = target.get("health")
+      if health == "up":
+        logger.info(f"Scraped expected service '{service_name}' successfully!")
         break
+
+      if time.monotonic() > deadline:
+        sys.exit(f"Target '{service_name}' is {health}: {target.get('lastError')}")
+
+      logger.info(f"Target '{service_name}' is {health}, waiting: {target.get('lastError')}")
+      time.sleep(2)  # Retry after 2 seconds
 {{- end }}
