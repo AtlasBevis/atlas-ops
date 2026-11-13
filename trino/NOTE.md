@@ -8,7 +8,7 @@
 helm repo add trino https://trinodb.github.io/charts
 ```
 
-2. Update repo 
+2. Update repo
 
 ```sh
 helm repo update
@@ -22,6 +22,9 @@ helm pull trino/trinoo --version 1.42.2 --untar
 
 ## Images
 
+```sh
+docker pull trinodb/trino:480
+```
 
 ### References
 

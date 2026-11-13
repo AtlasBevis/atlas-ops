@@ -23,7 +23,7 @@ image:
   # -- Repository location of the Trino image, typically `organization/imagename`
   repository: trinodb/trino
   # -- Image tag, defaults to the Trino release version specified as `appVersion` from Chart.yaml
-  tag: ""
+  tag: "480"
   # -- Optional digest value of the image specified as `sha256:abcd...`. A specified value overrides `tag`.
   digest: ""
   # -- When true, only the content in `repository` is used as image reference
@@ -37,7 +37,8 @@ image:
 # imagePullSecrets:
 #   - name: registry-credentials
 # ```
-imagePullSecrets: []
+imagePullSecrets:
+  - name: dockerhub-regcred
 
 server:
   workers: 2
@@ -89,7 +90,7 @@ server:
   # server.autoscaling -- Configure [Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
   # for workers (`server.keda.enabled` must be `false`).
   autoscaling:
-    enabled: false
+    enabled: true
     maxReplicas: 5
     # -- Target average CPU utilization, represented as a percentage of requested CPU. To disable scaling based on CPU,
     # set to an empty string.
@@ -443,12 +444,41 @@ eventListenerProperties: []
 # ```
 
 catalogs:
-  tpch: |
-    connector.name=tpch
-    tpch.splits-per-node=4
-  tpcds: |
-    connector.name=tpcds
-    tpcds.splits-per-node=4
+  # tpch: |
+  #   connector.name=tpch
+  #   tpch.splits-per-node=4
+  # tpcds: |
+  #   connector.name=tpcds
+  #   tpcds.splits-per-node=4
+
+  lakehouse: |
+    connector.name=iceberg
+    iceberg.catalog.type=rest      
+    iceberg.rest-catalog.uri=http://lakekeeper.lakekeeper.svc.cluster.local:8181/catalog
+    iceberg.rest-catalog.warehouse=lakehouse
+    iceberg.rest-catalog.nested-namespace-enabled=true
+
+    iceberg.rest-catalog.vended-credentials-enabled=false
+    iceberg.unique-table-location=true   
+
+    # 2. XÁC THỰC OAUTH2 CLIENT CREDENTIALS
+    iceberg.rest-catalog.security=OAUTH2    
+    iceberg.rest-catalog.oauth2.credential=${ENV:TRINO_CLIENT_ID}:${ENV:TRINO_CLIENT_SECRET}
+    iceberg.rest-catalog.oauth2.server-uri=https://login.microsoftonline.com/${ENV:TRINO_TENANT_ID}/oauth2/v2.0/token
+    iceberg.rest-catalog.oauth2.scope=${ENV:LAKEKEEPER_CLIENT_ID}/.default
+    # Entra has no RFC 8693 token exchange (treats it as OBO -> AADSTS500131):
+    # refresh by re-running client-credentials instead.
+    iceberg.rest-catalog.oauth2.token-exchange-enabled=false
+
+
+    # 3. Cấu hình Storage (MinIO / S3) để đọc dữ liệu Iceberg
+    fs.s3.enabled=true
+    s3.endpoint=${ENV:MINIO_ENDPOINT}
+    s3.region=us-east-1
+    s3.aws-access-key=${ENV:MINIO_ACCESS_KEY}
+    s3.aws-secret-key=${ENV:MINIO_SECRET_KEY}
+    s3.path-style-access=true
+
 # catalogs -- Configure
 # [catalogs](https://trino.io/docs/current/installation/deployment.html#catalog-properties).
 # @raw
@@ -665,7 +695,13 @@ coordinator:
   #    protocol: TCP
   # ```
 
-  resources: {}
+  resources:
+    limits:
+      cpu: "2"
+      memory: "8Gi"
+    requests:
+      cpu: "2"
+      memory: "8Gi"
   # coordinator.resources -- It is recommended not to specify default resources
   # and to leave this as a conscious choice for the user. This also increases
   # chances charts run on environments with little resources, such as Minikube.
@@ -821,7 +857,7 @@ worker:
     # process failed deployments and a condition with a ProgressDeadlineExceeded
     # reason is surfaced in the deployment status.
 
-    revisionHistoryLimit: 10
+    revisionHistoryLimit: 3
     # worker.deployment.revisionHistoryLimit -- The number of old ReplicaSets to retain to allow rollback.
 
     strategy: {}
@@ -861,7 +897,13 @@ worker:
   #    protocol: TCP
   # ```
 
-  resources: {}
+  resources:
+    limits:
+      cpu: "4"
+      memory: "8Gi"
+    requests:
+      cpu: "4"
+      memory: "8Gi"
   # worker.resources -- It is recommended not to specify default resources and
   # to leave this as a conscious choice for the user. This also increases
   # chances charts run on environments with little resources, such as Minikube.
@@ -931,7 +973,7 @@ worker:
   # ```
 
   gracefulShutdown:
-    enabled: false
+    enabled: true
     gracePeriodSeconds: 120
   # worker.gracefulShutdown -- Configure [graceful
   # shutdown](https://trino.io/docs/current/admin/graceful-shutdown.html) in order to ensure that workers terminate
