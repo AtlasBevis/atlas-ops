@@ -23,7 +23,7 @@ helm pull trino/trinoo --version 1.45.0 --untar
 ## Images
 
 ```sh
-docker pull trinodb/trino:480
+docker pull trinodb/trino:484
 ```
 
 ### References
