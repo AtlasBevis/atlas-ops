@@ -61,7 +61,8 @@ fullnameOverride: ""
 # -- Overrides the chart's namespace
 namespaceOverride: ""
 # -- Image pull secrets for Docker images
-imagePullSecrets: []
+imagePullSecrets:
+  - name: dockerhub-regcred
 # -- Deployment mode lets you specify how to deploy Loki.
 # There are 3 options:
 # - Monolithic (deprecated: SingleBinary): Loki is deployed as a single binary, useful for small installs typically without HA, up to a few tens of GB/day.
@@ -565,7 +566,7 @@ loki:
       {{- tpl (. | toYaml) $ | nindent 4 }}
     {{- end }}
   # Should authentication be enabled
-  auth_enabled: true
+  auth_enabled: false
   # @schema skipProperties:true;additionalProperties:true
   # -- memberlist configuration (overrides embedded default)
   memberlistConfig: {}
@@ -632,6 +633,7 @@ loki:
   # @schema skipProperties:true;additionalProperties:true
   # -- Limits config
   limits_config:
+    retention_period: 720h # 30 days
     reject_old_samples: true
     reject_old_samples_max_age: 168h
     max_cache_freshness_per_query: 10m
@@ -654,24 +656,24 @@ loki:
   storage:
     # Loki requires a bucket for chunks and the ruler.
     # Please provide these values if you are using object storage.
-    # bucketNames:
-    #   chunks: FIXME
-    #   ruler: FIXME
+    bucketNames:
+      chunks: loki-chunks
+      ruler: loki-ruler
     type: s3
     s3:
       # @schema type:[string, null]
       s3: null
       # @schema type:[string, null]
-      endpoint: null
+      endpoint: minio.company.local:9000
       # @schema type:[string, null]
-      region: null
+      region: ap-southeast-1
       # @schema type:[string, null]
-      secretAccessKey: null
+      secretAccessKey: ${MINIO_SECRET_KEY}
       # @schema type:[string, null]
-      accessKeyId: null
+      accessKeyId: ${MINIO_ACCESS_KEY}
       # @schema type:[string, null]
       signatureVersion: null
-      s3ForcePathStyle: false
+      s3ForcePathStyle: true
       insecure: false
       http_config: {}
       # -- Check https://grafana.com/docs/loki/latest/configure/#s3_storage_config for more info on how to provide a backoff_config
@@ -792,7 +794,15 @@ loki:
         account_key: null
 
   # -- Check https://grafana.com/docs/loki/latest/configuration/#schema_config for more info on how to configure schemas
-  schemaConfig: {}
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: s3
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
   # -- a real Loki install requires a proper schemaConfig defined above this, however for testing or playing around
   # you can enable useTestSchema
   useTestSchema: false
@@ -843,7 +853,9 @@ loki:
       up_to: 3
   # @schema skipProperties:true;additionalProperties:true
   # --  Optional compactor configuration
-  compactor: {}
+  compactor:
+    retention_enabled: true
+    delete_request_store: s3
   # @schema skipProperties:true;additionalProperties:true
   # --  Optional compactor grpc client configuration
   compactor_grpc_client: {}
@@ -853,7 +865,8 @@ loki:
     enabled: false
   # @schema skipProperties:true;additionalProperties:true
   # --  Optional analytics configuration
-  analytics: {}
+  analytics:
+    reporting_enabled: false
   # @schema skipProperties:true;additionalProperties:true
   # --  Optional Loki UI: Provides access to a operators UI for Loki distributed. When enabled UI will be available at /ui/ of loki-gateway
   ui:
@@ -891,7 +904,9 @@ loki:
   # @schema skipProperties:true;additionalProperties:true
   # --  Optional ingester configuration
   ingester:
+    chunk_encoding: snappy
     wal:
+      replay_memory_ceiling: 1GB
       flush_on_shutdown: true
   # @schema skipProperties:true;additionalProperties:true
   # --  Optional ingester client configuration
@@ -939,7 +954,7 @@ loki:
 
 # -- Section for configuring optional Helm test
 test:
-  enabled: true
+  enabled: false
   # -- Used to directly query the metrics endpoint of the canary for testing, this approach avoids needing prometheus for testing.
   # This in a newer approach to using prometheusAddress such that tests do not have a dependency on prometheus
   canaryServiceAddress: 'http://{{ include "loki.resourceName" (dict "ctx" $ "component" "canary") }}.{{ include "loki.namespace" $ }}.svc.{{ .Values.global.clusterDomain }}:3500/metrics'
@@ -1017,7 +1032,13 @@ lokiCanary:
   extraVolumes: []
   # @schema additionalProperties:true
   # -- Resource requests and limits for the canary
-  resources: {}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
   # -- Container resize policy for the canary
   # Example:
   # resizePolicy:
@@ -1276,16 +1297,17 @@ memberlist:
 # Configuration for the gateway
 gateway:
   # -- Specifies whether the gateway should be enabled
-  enabled: true
+  # Disabled: all clients (Fluent Bit, Grafana) are in-cluster and call the Loki Service directly
+  enabled: false
   # @schema enum:[nginx, envoy]
   # -- Selects the gateway proxy implementation. The Envoy implementation is EXPERIMENTAL and opt-in; its values under `gateway.envoyConfig` and the rendered Envoy configuration may change in minor releases.
   type: nginx
   # -- Number of replicas for the gateway
-  replicas: 1
+  replicas: 2
   # -- Default container port
   containerPort: 8080
   # -- Enable logging of 2xx and 3xx HTTP requests
-  verboseLogging: true
+  verboseLogging: false
   autoscaling:
     # -- Enable autoscaling for the gateway
     enabled: false
@@ -1417,7 +1439,13 @@ gateway:
   hostUsers: null
   # @schema additionalProperties:true
   # -- Resource requests and limits for the gateway
-  resources: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
   # -- Container resize policy for the gateway
   # Example:
   # resizePolicy:
@@ -2122,7 +2150,7 @@ singleBinary:
   # @schema type:[integer, null]
   # -- Number of replicas for the single binary. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
-  replicas: 0
+  replicas: 3
   # -- EXPERIMENTAL: Enable creating a Job to recreate the write StatefulSet when the compactor configuration is changed.
   ## Only applicable if `compactor.kind` is StatefulSet. Useful for PVC size changes, which require recreating the StatefulSet.
   statefulSetRecreateJob:
@@ -2233,7 +2261,7 @@ singleBinary:
     minAvailable: null
     # @schema type:[string, integer, null]
     # -- Pod Disruption Budget maxUnavailable
-    maxUnavailable: null
+    maxUnavailable: 1
     # @schema type:[string, null]
     # -- Pod Disruption Budget unhealthyPodEvictionPolicy
     unhealthyPodEvictionPolicy: null
@@ -2275,7 +2303,17 @@ singleBinary:
   # -- Labels for single binary service
   extraArgs: []
   # -- Environment variables to add to the single binary pods
-  extraEnv: []
+  extraEnv:
+    - name: MINIO_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: loki-minio
+          key: access-key
+    - name: MINIO_SECRET_KEY
+      valueFrom:
+        secretKeyRef:
+          name: loki-minio
+          key: secret-key
   # -- Environment variables from secrets or configmaps to add to the single binary pods
   extraEnvFrom: []
   # @schema type:[string, array, null]
@@ -2290,7 +2328,13 @@ singleBinary:
   extraVolumes: []
   # @schema additionalProperties:true
   # -- Resource requests and limits for the single binary
-  resources: {}
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
   # -- Container resize policy for the single binary
   # Example:
   # resizePolicy:
@@ -2300,7 +2344,7 @@ singleBinary:
   #     restartPolicy: RestartContainer
   resizePolicy: []
   # -- Grace period to allow the single binary to shutdown before it is killed
-  terminationGracePeriodSeconds: 30
+  terminationGracePeriodSeconds: 300
   # @schema type:[boolean, null]
   # -- Use the host's user namespace in the single binary pods
   hostUsers: null
@@ -2332,9 +2376,9 @@ singleBinary:
   podManagementPolicy: "Parallel"
   persistence:
     # -- What to do with the volume when the StatefulSet is scaled down.
-    whenScaled: Delete
+    whenScaled: Retain
     # -- What to do with the volumes when the StatefulSet is deleted.
-    whenDeleted: Delete
+    whenDeleted: Retain
     # -- Enable StatefulSetAutoDeletePVC feature
     enableStatefulSetAutoDeletePVC: false
     # -- Enable persistent disk
@@ -2343,14 +2387,14 @@ singleBinary:
     accessModes:
       - ReadWriteOnce
     # -- Size of persistent disk
-    size: 10Gi
+    size: 20Gi
     # @schema type:[string, null]
     # -- Storage class to be used.
     # If defined, storageClassName: <storageClass>.
     # If set to "-", storageClassName: "", which disables dynamic provisioning.
     # If empty or set to null, no storageClassName spec is
     # set, choosing the default provisioner (gp2 on AWS, standard on GKE, AWS, and OpenStack).
-    storageClass: null
+    storageClass: longhorn
     # @schema type:[object, null]
     # -- Selector for persistent disk
     selector: null
@@ -2391,7 +2435,7 @@ write:
   # @schema type:[integer, null]
   # -- Number of replicas for the write. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
-  replicas: 3
+  replicas: 0
   # @schema skipProperties:true;additionalProperties:true
   # -- UpdateStrategy or Strategy for the write.
   strategy:
@@ -2667,7 +2711,7 @@ read:
   # @schema type:[integer, null]
   # -- Number of replicas for the read. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
-  replicas: 3
+  replicas: 0
   # @schema skipProperties:true;additionalProperties:true
   # -- UpdateStrategy or Strategy for the read.
   strategy:
@@ -2912,7 +2956,7 @@ backend:
   # @schema type:[integer, null]
   # -- Number of replicas for the backend. Set to null to omit spec.replicas from the workload,
   # allowing an external controller (e.g. HPA, KEDA, rollout-operator) to manage replica counts without Helm resetting them.
-  replicas: 3
+  replicas: 0
   # @schema skipProperties:true;additionalProperties:true
   # -- UpdateStrategy or Strategy for the backend.
   strategy:
@@ -8824,7 +8868,7 @@ resultsCache:
   # -- Port of the results-cache service
   port: 11211
   # -- Amount of memory allocated to results-cache for object storage (in MB).
-  allocatedMemory: 1024
+  allocatedMemory: 512
   # -- Amount of cpu allocated to results-cache for object storage (in integer or millicores).
   allocatedCPU: 500m
   # -- Maximum item results-cache for memcached (in MB).
@@ -8832,7 +8876,7 @@ resultsCache:
   # -- Maximum number of connections allowed
   connectionLimit: 16384
   # -- Max memory to use for cache write back
-  writebackSizeLimit: 500MB
+  writebackSizeLimit: 50MB
   # -- Max number of objects to use for cache write back
   writebackBuffer: 500000
   # -- Number of parallel threads for cache write back
@@ -8986,7 +9030,7 @@ chunksCache:
   # -- Port of the chunks-cache service
   port: 11211
   # -- Amount of memory allocated to chunks-cache for object storage (in MB).
-  allocatedMemory: 8192
+  allocatedMemory: 2048
   # -- Amount of cpu allocated to chunks-cache for object storage (in integer or millicores).
   allocatedCPU: 500m
   # -- Maximum item memory for chunks-cache (in MB).
@@ -8994,7 +9038,7 @@ chunksCache:
   # -- Maximum number of connections allowed
   connectionLimit: 16384
   # -- Max memory to use for cache write back
-  writebackSizeLimit: 500MB
+  writebackSizeLimit: 50MB
   # -- Max number of objects to use for cache write back
   writebackBuffer: 500000
   # -- Number of parallel threads for cache write back
@@ -9627,7 +9671,7 @@ monitoring:
   # -- ServiceMonitor configuration
   serviceMonitor:
     # -- If enabled, ServiceMonitor resources for Prometheus Operator are created
-    enabled: false
+    enabled: true
     # -- Namespace selector for ServiceMonitor resources
     namespaceSelector: {}
     # @schema additionalProperties:{"type":"string"}
@@ -9635,7 +9679,8 @@ monitoring:
     annotations: {}
     # @schema additionalProperties:{"type":"string"}
     # -- Additional ServiceMonitor labels
-    labels: {}
+    labels:
+      release: kube-prometheus-stack
     # -- ServiceMonitor scrape interval
     # Default is 15s because included recording rules use a 1m rate, and scrape interval needs to be at
     # least 1/4 rate interval.
