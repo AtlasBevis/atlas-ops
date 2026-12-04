@@ -83,6 +83,26 @@ sum(increase(loki_distributor_bytes_received_total[1d]))
 
 When you outgrow Monolithic, go straight to **Distributed**. Grafana plans to deprecate SimpleScalable (check the release notes for your version), so this avoids migrating twice.
 
+## Storage (PVC)
+
+Logs are stored in S3 (MinIO), not on the PVC. Only the `singleBinary` pods get a PVC (memcached keeps its cache in RAM).
+
+The PVC holds:
+
+- WAL: logs received but not yet uploaded to S3
+- TSDB index files waiting for upload, plus a local copy of the index used for queries
+- Compactor working files (retention, deletes)
+- Ruler files
+
+Current setting: `singleBinary.persistence.size: 20Gi`, `storageClass: longhorn`, 3 replicas.
+
+Recommended for the long term (up to ~20 GB/day of logs): **40Gi per pod, 120Gi total for 3 pods**.
+
+- 20Gi is enough for normal use, but the WAL grows when S3 is down or slow. 40Gi gives a few hours of buffer at peak traffic.
+- PVCs are hard to shrink later, so it's better to ask for a bit more up front.
+- Longhorn keeps 3 copies of each volume by default, so 120Gi of PVC uses about **360Gi of real disk**. Check the number of replicas on the `longhorn` StorageClass.
+- Alert when a PVC is more than 80% full: `kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.8`.
+
 ### References
 
 - [Install](https://grafana.com/docs/loki/latest/setup/install/helm/)
