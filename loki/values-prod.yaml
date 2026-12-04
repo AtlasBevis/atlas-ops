@@ -2307,12 +2307,12 @@ singleBinary:
     - name: MINIO_ACCESS_KEY
       valueFrom:
         secretKeyRef:
-          name: loki-minio
+          name: minio
           key: access-key
     - name: MINIO_SECRET_KEY
       valueFrom:
         secretKeyRef:
-          name: loki-minio
+          name: minio
           key: secret-key
   # -- Environment variables from secrets or configmaps to add to the single binary pods
   extraEnvFrom: []
