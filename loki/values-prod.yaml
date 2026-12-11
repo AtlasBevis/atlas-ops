@@ -757,7 +757,7 @@ loki:
       # S3 configuration (when type is "s3")
       s3:
         # @schema type:[string, null]
-        endpoint: s3dwh.vietcredit.vn
+        endpoint: s3.company.vn
         # @schema type:[string, null]
         # Optional region
         region: ap-southeast-1
