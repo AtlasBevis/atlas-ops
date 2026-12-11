@@ -65,7 +65,7 @@ rbacAggregate:
   enableOBCs: false
 
 # -- Set the priority class for the rook operator deployment if desired
-priorityClassName:
+priorityClassName: system-cluster-critical
 
 # -- Set the container security context for the operator
 containerSecurityContext:
@@ -88,8 +88,13 @@ ceph-csi-operator:
   fullnameOverride: ceph-csi
   controllerManager:
     manager:
+      image:
+        repository: quay.io/cephcsi/ceph-csi-operator
+        tag: v1.1.0
       env:
         csiServiceAccountPrefix: ""
+  imagePullSecrets:
+    - name: dockerhub-regcred
 csi:
   # -- When true, install the ceph-csi-operator subchart (see Chart.yaml `condition`).
   installCsiOperator: true
@@ -101,45 +106,45 @@ csi:
 
   cephcsi:
     # -- Ceph CSI image repository
-    repository: ""
+    repository: quay.io/cephcsi/cephcsi
     # -- Ceph CSI image tag
-    tag: ""
+    tag: v3.18.1
 
   registrar:
     # -- Kubernetes CSI registrar image repository
-    repository: ""
+    repository: registry.k8s.io/sig-storage/csi-node-driver-registrar
     # -- Registrar image tag
-    tag: ""
+    tag: v2.18.0
 
   provisioner:
     # -- Kubernetes CSI provisioner image repository
-    repository: ""
+    repository: registry.k8s.io/sig-storage/csi-provisioner
     # -- Provisioner image tag
-    tag: ""
+    tag: v6.3.0
 
   snapshotter:
     # -- Kubernetes CSI snapshotter image repository
-    repository: ""
+    repository: registry.k8s.io/sig-storage/csi-snapshotter
     # -- Snapshotter image tag
-    tag: ""
+    tag: v8.6.0
 
   attacher:
     # -- Kubernetes CSI Attacher image repository
-    repository: ""
+    repository: registry.k8s.io/sig-storage/csi-attacher
     # -- Attacher image tag
-    tag: ""
+    tag: v4.13.0
 
   resizer:
     # -- Kubernetes CSI resizer image repository
-    repository: ""
+    repository: registry.k8s.io/sig-storage/csi-resizer
     # -- Resizer image tag
-    tag: ""
+    tag: v2.2.1
 
   csiAddons:
     # -- CSIAddons sidecar image repository
-    repository: ""
+    repository: quay.io/csiaddons/k8s-sidecar
     # -- CSIAddons sidecar image tag
-    tag: ""
+    tag: v0.15.1
 
 # -- Enable discovery daemon
 enableDiscoveryDaemon: false
@@ -212,7 +217,7 @@ discoverDaemonUdev:
 
 # -- imagePullSecrets option allow to pull docker images from private docker registry. Option will be passed to all service accounts.
 imagePullSecrets:
-# - name: my-registry-secret
+  - name: dockerhub-regcred
 
 # -- Whether the OBC provisioner should watch on the operator namespace or not, if not the namespace of the cluster will be used
 enableOBCWatchOperatorNamespace: true
@@ -231,4 +236,4 @@ obcAllowAdditionalConfigFields: "maxObjects,maxSize"
 monitoring:
   # -- Enable monitoring. Requires Prometheus to be pre-installed.
   # Enabling will also create RBAC rules to allow Operator to create ServiceMonitors
-  enabled: false
+  enabled: true
