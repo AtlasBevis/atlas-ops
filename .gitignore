@@ -29,3 +29,6 @@ desktop.ini
 .vscode/
 *.swp
 *~
+# Helm chart packages (pull lại theo NOTE.md của từng folder)
+*.tgz
+!**/charts/*.tgz

@@ -22,6 +22,15 @@ helm repo update
 helm install loki grafana-community/loki -f values.yaml -n loki --create-namespace
 ```
 
+## Pull chart
+
+```sh
+helm repo add grafana-community https://grafana-community.github.io/helm-charts
+helm repo update
+helm search repo grafana-community/loki
+helm pull grafana-community/loki --version 21.6.5 --untar
+```
+
 ## Images
 
 Pull these images before installing (from `values-prod.yaml`):

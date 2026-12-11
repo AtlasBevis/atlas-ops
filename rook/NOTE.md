@@ -1,50 +1,41 @@
 # Rook (CEPH)
 
-version: v1.21.4 (operator và cluster phải cùng version)
+version: v1.21.4 (operator and cluster must use the same version)
 
-Rook gồm 2 chart, cài theo thứ tự:
+Rook has 2 charts, install in this order:
 
-1. `rook-ceph`: operator và CRDs
+1. `rook-ceph`: operator and CRDs
 2. `rook-ceph-cluster`: CephCluster, pools, StorageClass
 
 ## Install Helm
 
-1. Add the repository
+1. Pull chart
 
 ```sh
 helm repo add rook-release https://charts.rook.io/release
 helm repo update
 helm search repo rook-release
+helm pull rook-release/rook-ceph --version 1.21.4 --untar
+helm pull rook-release/rook-ceph-cluster --version 1.21.4 --untar
 ```
 
-2. Pull chart
+Then copy `values.yaml` to `values-prod.yaml` in each chart folder.
 
-```sh
-cd rook
-export ROOK_VERSION=1.21.4   # chart rook-ceph-cluster không có tiền tố "v"
+2. Install operator `rook-ceph`
 
-helm pull rook-release/rook-ceph         --version $ROOK_VERSION --untar --untardir .
-helm pull rook-release/rook-ceph-cluster --version $ROOK_VERSION --untar --untardir .
-
-cp rook-ceph/values.yaml          rook-ceph/values-prod.yaml
-cp rook-ceph-cluster/values.yaml  rook-ceph-cluster/values-prod.yaml
-```
-
-3. Cài operator `rook-ceph`
-
-Những chỗ nên chỉnh trong `rook-ceph/values-prod.yaml`: `resources`, `csi.enableRbdDriver`, `csi.enableCephfsDriver`, `monitoring.enabled`.
+Settings to review in `rook-ceph/values-prod.yaml`: `resources`, `csi.enableRbdDriver`, `csi.enableCephfsDriver`, `monitoring.enabled`.
 
 ```sh
 helm install rook-ceph ./rook-ceph \
   -n rook-ceph --create-namespace \
   -f rook-ceph/values-prod.yaml
 
-kubectl -n rook-ceph get pods -w   # chờ đến khi rook-ceph-operator ở trạng thái Running
+kubectl -n rook-ceph get pods -w   # wait until rook-ceph-operator is Running
 ```
 
-4. Cài cluster `rook-ceph-cluster`
+3. Install cluster `rook-ceph-cluster`
 
-Những chỗ quan trọng trong `rook-ceph-cluster/values-prod.yaml`:
+Key settings in `rook-ceph-cluster/values-prod.yaml`:
 
 ```yaml
 operatorNamespace: rook-ceph
@@ -77,10 +68,9 @@ cephClusterSpec:
 cephBlockPools:
   - name: ceph-blockpool
     storageClass:
-      isDefault: false # Longhorn đang là default
+      isDefault: false # Longhorn is the default
 
-
-# Không cần CephFS hoặc S3 thì tắt
+# Disable if CephFS / S3 are not needed
 # cephFileSystems: []
 # cephObjectStores: []
 ```
@@ -90,6 +80,27 @@ helm install rook-ceph-cluster ./rook-ceph-cluster \
   -n rook-ceph \
   --set operatorNamespace=rook-ceph \
   -f rook-ceph-cluster/values-prod.yaml
+```
+
+## Images
+
+From [images.txt](https://github.com/rook/rook/blob/v1.21.4/deploy/examples/images.txt). CSI images are deployed by the operator, not listed in the chart. `cosi` / `objectstorage-sidecar` are only for object storage (COSI); `nvmeof` only for NVMe-oF.
+
+```sh
+docker pull docker.io/rook/ceph:v1.21.4
+docker pull quay.io/ceph/ceph:v20.2.4
+docker pull quay.io/cephcsi/ceph-csi-operator:v1.1.0
+docker pull quay.io/cephcsi/cephcsi:v3.18.1
+docker pull quay.io/csiaddons/k8s-sidecar:v0.15.1
+docker pull registry.k8s.io/sig-storage/csi-attacher:v4.13.0
+docker pull registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.0
+docker pull registry.k8s.io/sig-storage/csi-provisioner:v6.3.0
+docker pull registry.k8s.io/sig-storage/csi-resizer:v2.2.1
+docker pull registry.k8s.io/sig-storage/csi-snapshot-metadata:v1.1.0
+docker pull registry.k8s.io/sig-storage/csi-snapshotter:v8.6.0
+docker pull quay.io/ceph/cosi:v0.1.4
+docker pull gcr.io/k8s-staging-sig-storage/objectstorage-sidecar:v0.2.2
+docker pull quay.io/ceph/nvmeof:1.5
 ```
 
 ## Verify
@@ -128,13 +139,12 @@ kubectl delete pvc test-ceph
 
 ## Upgrade / Uninstall
 
-- Upgrade: pull version mới, rồi `helm upgrade` operator trước, cluster sau.
-- Uninstall: xoá `rook-ceph-cluster` trước, `rook-ceph` sau. Sau đó trên mỗi node xoá `/var/lib/rook` và wipe disk thì mới cài lại được.
+- Upgrade: pull the new version, then `helm upgrade` the operator first, then the cluster.
+- Uninstall: remove `rook-ceph-cluster` first, then `rook-ceph`. Then on every node delete `/var/lib/rook` and wipe the disks before reinstalling.
 
-## Tài liệu tham khảo
+## References
 
 - [Prerequisites](https://rook.io/docs/rook/latest/Getting-Started/Prerequisites/prerequisites/)
 - [Operator Helm Chart](https://rook.io/docs/rook/latest/Helm-Charts/operator-chart/)
 - [Ceph Cluster Helm Chart](https://rook.io/docs/rook/latest/Helm-Charts/ceph-cluster-chart/)
 - [Cleanup](https://rook.io/docs/rook/latest/Storage-Configuration/ceph-teardown/)
-- Helm repo: `https://charts.rook.io/release`
