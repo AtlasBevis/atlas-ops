@@ -27,10 +27,10 @@ Settings to review in `rook-ceph/values-prod.yaml`: `resources`, `csi.enableRbdD
 
 ```sh
 helm install rook-ceph ./rook-ceph \
-  -n rook-ceph --create-namespace \
+  -n rook-system --create-namespace \
   -f rook-ceph/values-prod.yaml
 
-kubectl -n rook-ceph get pods -w   # wait until rook-ceph-operator is Running
+kubectl -n rook-system get pods -w   # wait until rook-ceph-operator is Running
 ```
 
 3. Install cluster `rook-ceph-cluster`
@@ -38,7 +38,7 @@ kubectl -n rook-ceph get pods -w   # wait until rook-ceph-operator is Running
 Key settings in `rook-ceph-cluster/values-prod.yaml`:
 
 ```yaml
-operatorNamespace: rook-ceph
+operatorNamespace: rook-system
 
 toolbox:
   enabled: true
@@ -70,6 +70,7 @@ cephBlockPools:
     storageClass:
       isDefault: false # Longhorn is the default
 
+
 # Disable if CephFS / S3 are not needed
 # cephFileSystems: []
 # cephObjectStores: []
@@ -77,48 +78,68 @@ cephBlockPools:
 
 ```sh
 helm install rook-ceph-cluster ./rook-ceph-cluster \
-  -n rook-ceph \
-  --set operatorNamespace=rook-ceph \
+  -n rook-system \
+  --set operatorNamespace=rook-system \
   -f rook-ceph-cluster/values-prod.yaml
 ```
 
 ## Images
 
-From [images.txt](https://github.com/rook/rook/blob/v1.21.4/deploy/examples/images.txt). CSI images are deployed by the operator, not listed in the chart. `cosi` / `objectstorage-sidecar` are only for object storage (COSI); `nvmeof` only for NVMe-oF.
+From [images.txt](https://github.com/rook/rook/blob/v1.21.4/deploy/examples/images.txt).
+
+1. Operator (chart `rook-ceph`)
 
 ```sh
 docker pull docker.io/rook/ceph:v1.21.4
+```
+
+2. Ceph cluster (chart `rook-ceph-cluster`: mon, mgr, osd, toolbox)
+
+```sh
 docker pull quay.io/ceph/ceph:v20.2.4
+```
+
+3. CSI driver (deployed by the operator, needed for PVCs)
+
+```sh
 docker pull quay.io/cephcsi/ceph-csi-operator:v1.1.0
 docker pull quay.io/cephcsi/cephcsi:v3.18.1
-docker pull quay.io/csiaddons/k8s-sidecar:v0.15.1
-docker pull registry.k8s.io/sig-storage/csi-attacher:v4.13.0
 docker pull registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.0
 docker pull registry.k8s.io/sig-storage/csi-provisioner:v6.3.0
+docker pull registry.k8s.io/sig-storage/csi-attacher:v4.13.0
 docker pull registry.k8s.io/sig-storage/csi-resizer:v2.2.1
-docker pull registry.k8s.io/sig-storage/csi-snapshot-metadata:v1.1.0
 docker pull registry.k8s.io/sig-storage/csi-snapshotter:v8.6.0
+docker pull registry.k8s.io/sig-storage/csi-snapshot-metadata:v1.1.0
+docker pull quay.io/csiaddons/k8s-sidecar:v0.15.1
+```
+
+4. Optional
+
+```sh
+# Object storage via COSI
 docker pull quay.io/ceph/cosi:v0.1.4
 docker pull gcr.io/k8s-staging-sig-storage/objectstorage-sidecar:v0.2.2
+
+# NVMe-oF gateway
 docker pull quay.io/ceph/nvmeof:1.5
 ```
 
 ## Verify
 
 ```sh
-kubectl -n rook-ceph get cephcluster   # HEALTH_OK, Ready
-kubectl -n rook-ceph get pods          # mon, mgr, osd-* Running
-kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- ceph status
-kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- ceph osd tree
+kubectl -n rook-system get cephcluster   # HEALTH_OK, Ready
+kubectl -n rook-system get pods          # mon, mgr, osd-* Running
+kubectl -n rook-system exec -it deploy/rook-ceph-tools -- ceph status
+kubectl -n rook-system exec -it deploy/rook-ceph-tools -- ceph osd tree
 kubectl get sc                         # ceph-block
 ```
 
 Dashboard (user `admin`):
 
 ```sh
-kubectl -n rook-ceph get secret rook-ceph-dashboard-password \
+kubectl -n rook-system get secret rook-ceph-dashboard-password \
   -o jsonpath="{['data']['password']}" | base64 -d
-kubectl -n rook-ceph port-forward svc/rook-ceph-mgr-dashboard 7000:7000
+kubectl -n rook-system port-forward svc/rook-ceph-mgr-dashboard 7000:7000
 ```
 
 Test PVC:
