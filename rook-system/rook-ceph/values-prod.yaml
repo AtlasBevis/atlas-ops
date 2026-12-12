@@ -98,6 +98,10 @@ ceph-csi-operator:
 csi:
   # -- When true, install the ceph-csi-operator subchart (see Chart.yaml `condition`).
   installCsiOperator: true
+  
+  # Not in the chart defaults: an unset value renders ROOK_CREATE_CSI_OPERATOR_RESOURCES as empty.
+  # Upstream deploy/examples/operator.yaml sets "true" (Rook creates CephConnection/ClientProfile for ceph-csi).
+  createCsiOperatorResources: "true"
 
   # CSI container images are managed by the ceph-csi-operator. Empty defaults
   # allow the operator to use its built-in images. Set the repository and tag
