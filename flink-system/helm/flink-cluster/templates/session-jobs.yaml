@@ -1,0 +1,24 @@
+{{- $root := . }}
+{{- range .Values.sessionJobs }}
+---
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkSessionJob
+metadata:
+  name: {{ required "sessionJobs[].name is required" .name }}
+  labels:
+    {{- include "flink-cluster.labels" $root | nindent 4 }}
+spec:
+  deploymentName: {{ include "flink-cluster.fullname" $root }}
+  job:
+    jarURI: {{ required "sessionJobs[].jarURI is required" .jarURI }}
+    {{- with .entryClass }}
+    entryClass: {{ . }}
+    {{- end }}
+    {{- with .args }}
+    args:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    parallelism: {{ .parallelism | default 1 }}
+    upgradeMode: {{ .upgradeMode | default "savepoint" }}
+    state: {{ .state | default "running" }}
+{{- end }}

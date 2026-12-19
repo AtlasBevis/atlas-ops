@@ -1,0 +1,100 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: dockerhub.vietcredit.com.vn/dwh/flink
+  tag: "2.3.1-1"
+  pullPolicy: IfNotPresent
+imagePullSecrets:
+  - name: dockerhub-regcred
+
+# native (Kubernetes-native) or standalone (K8s pods as containers).
+mode: standalone
+
+flinkVersion: v2_3
+
+# Created by flink-operator (jobServiceAccount).
+serviceAccount: flink
+
+jobManager:
+  replicas: 1
+  resource:
+    cpu: 1
+    memory: 2048m
+
+taskManager:
+  replicas: 2
+  slots: 4
+  resource:
+    cpu: 2
+    memory: 4096m
+
+# Enabled: high-availability.type=kubernetes. Running jobs and the latest checkpoint survive a JobManager restart.
+ha:
+  enabled: true
+  cluster-id: flink-cluster
+  storageDir: s3://flink/recovery
+
+# MinIO credentials for S3A (checkpoints, savepoints, HA). Secret synced by dp-secrets.
+s3:
+  endpoint: http://minio.minio.svc:9000
+  secret:
+    name: minio
+    accessKeyKey: access-key
+    secretKeyKey: secret-key
+  path.style.access: "true"
+
+# Prometheus reporter on JobManager/TaskManager (metrics.reporter.prom.*).
+metrics:
+  prometheus:
+    enabled: true
+    port: 9249
+    # PodMonitor for this cluster (pods only, no Service for metrics).
+    serviceMonitor:
+      enabled: true
+      interval: 30s
+      scrapeTimeout: 10s
+      # Prometheus in prometheus-stack selects monitors by this label.
+      labels:
+        release: prometheus-stack
+
+# Extra flink-conf, merged over the keys built from ha / s3 / metrics (configs wins on a clash).
+# Values go through tpl: {{ include "flink-cluster.fullname" . }} = release name.
+configs:
+  # State: RocksDB, incremental checkpoints every 60s on MinIO.
+  state.backend.type: rocksdb
+  execution.checkpointing.dir: 's3://flink/{{ include "flink-cluster.fullname" . }}/checkpoints'
+  execution.checkpointing.savepoint-dir: 's3://flink/{{ include "flink-cluster.fullname" . }}/savepoints'
+  execution.checkpointing.interval: 60s
+  execution.checkpointing.min-pause: 30s
+  execution.checkpointing.timeout: 10min
+  execution.checkpointing.incremental: "true"
+  execution.checkpointing.num-retained: "3"
+  restart-strategy.type: exponential-delay
+  table.local-time-zone: Asia/Ho_Chi_Minh
+
+# SQL Gateway: compiles SQL and submits it to the session cluster (REST endpoint on 8083).
+# Uses the same image, so the same connectors as the cluster.
+sqlGateway:
+  enabled: true
+  replicas: 1
+  port: 8083
+  # Idle sessions are closed after this.
+  sessionIdleTimeout: 1h
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+
+# FlinkSessionJob list (JAR jobs on the session cluster). jarURI must be reachable by the operator
+# (http(s)://, s3://); local:// is not supported for session jobs.
+sessionJobs: []
+#  - name: example
+#    jarURI: https://repo/path/job.jar
+#    entryClass: com.example.Main
+#    args: []
+#    parallelism: 2
+#    upgradeMode: savepoint
+#    state: running

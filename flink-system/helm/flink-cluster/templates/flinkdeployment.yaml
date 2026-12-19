@@ -1,0 +1,69 @@
+{{- $name := include "flink-cluster.fullname" . -}}
+{{- $prom := .Values.metrics.prometheus -}}
+{{- /* flink-conf built from the values blocks, then configs (configs wins on a clash). */ -}}
+{{- $conf := dict
+  "taskmanager.numberOfTaskSlots" (toString .Values.taskManager.slots)
+  "s3.endpoint" .Values.s3.endpoint
+  "s3.path.style.access" (index .Values.s3 "path.style.access")
+-}}
+{{- if .Values.ha.enabled }}
+{{- $_ := set $conf "high-availability.type" "kubernetes" }}
+{{- $_ := set $conf "high-availability.storageDir" .Values.ha.storageDir }}
+{{- with index .Values.ha "cluster-id" }}
+{{- $_ := set $conf "high-availability.cluster-id" . }}
+{{- end }}
+{{- end }}
+{{- if $prom.enabled }}
+{{- $_ := set $conf "metrics.reporter.prom.factory.class" "org.apache.flink.metrics.prometheus.PrometheusReporterFactory" }}
+{{- $_ := set $conf "metrics.reporter.prom.port" (toString $prom.port) }}
+{{- end }}
+{{- $conf = mergeOverwrite $conf (include "flink-cluster.configs" . | fromYaml) }}
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "flink-cluster.labels" . | nindent 4 }}
+spec:
+  image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+  imagePullPolicy: {{ .Values.image.pullPolicy }}
+  flinkVersion: {{ .Values.flinkVersion }}
+  serviceAccount: {{ .Values.serviceAccount }}
+  mode: {{ .Values.mode }}
+  flinkConfiguration:
+    {{- range $k, $v := $conf }}
+    {{ $k }}: {{ $v | toString | quote }}
+    {{- end }}
+  podTemplate:
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: flink-main-container
+          {{- if $prom.enabled }}
+          ports:
+            - name: metrics
+              containerPort: {{ $prom.port }}
+          {{- end }}
+          env:
+            # S3A default credential chain reads these.
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.s3.secret.name }}
+                  key: {{ .Values.s3.secret.accessKeyKey }}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.s3.secret.name }}
+                  key: {{ .Values.s3.secret.secretKeyKey }}
+  jobManager:
+    replicas: {{ .Values.jobManager.replicas }}
+    resource:
+      {{- toYaml .Values.jobManager.resource | nindent 6 }}
+  taskManager:
+    replicas: {{ .Values.taskManager.replicas }}
+    resource:
+      {{- toYaml .Values.taskManager.resource | nindent 6 }}

@@ -25,10 +25,10 @@ Check for newer releases: https://downloads.apache.org/flink/
   `docs-main` is an unreleased `-SNAPSHOT` version and cannot be pulled.
 - Supported Flink versions per operator: https://nightlies.apache.org/flink/flink-kubernetes-operator-docs-stable/docs/operations/compatibility/
 
-| Part | Version | Used in |
-| --- | --- | --- |
-| Operator (Helm chart) | `1.16.1` | `helm repo add` URL, `--version` |
-| Flink | `2.3.1` | `image: flink:2.3.1`, `flinkVersion: v2_3` |
+| Part                  | Version  | Used in                                    |
+| --------------------- | -------- | ------------------------------------------ |
+| Operator (Helm chart) | `1.16.1` | `helm repo add` URL, `--version`           |
+| Flink                 | `2.3.1`  | `image: flink:2.3.1`, `flinkVersion: v2_3` |
 
 ## Step 1 — Check requirements
 
@@ -52,14 +52,34 @@ helm pull flink-operator-repo/flink-kubernetes-operator --version 1.16.1 --untar
 
 ## Step 3 — Images (only for a private registry)
 
-Get the operator image tag from `helm/flink-kubernetes-operator/values.yaml` (`image.repository`, `image.tag`).
+Images to mirror (checked with `helm template . -f values-prod.yaml | grep image:`):
+
+| Image                                              | Used by                                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `ghcr.io/apache/flink-kubernetes-operator:1c895a3` | operator + webhook (same image). Tag is a commit hash from chart 1.16.1 `values.yaml` |
+| `flink:2.3.1` (= `docker.io/library/flink:2.3.1`)  | Flink jobs (JobManager / TaskManager)                                                 |
+
+Optional, pick the Java version you need: `flink:2.3.1-java17`, `flink:2.3.1-java21`.
 
 ```sh
-docker pull ghcr.io/apache/flink-kubernetes-operator:1c895a3   # tag from chart 1.16.1 values.yaml
+REGISTRY=<your-registry>   # e.g. harbor.example.com/flink
+
+docker pull ghcr.io/apache/flink-kubernetes-operator:1c895a3
 docker pull flink:2.3.1
+
+docker tag ghcr.io/apache/flink-kubernetes-operator:1c895a3 $REGISTRY/flink-kubernetes-operator:1c895a3
+docker tag flink:2.3.1 $REGISTRY/flink:2.3.1
+
+docker push $REGISTRY/flink-kubernetes-operator:1c895a3
+docker push $REGISTRY/flink:2.3.1
 ```
 
-Push them to your registry, then set `--set image.repository=... --set image.tag=...`.
+Then point to the mirror:
+
+- operator: in `values-prod.yaml` set `image.repository: <your-registry>/flink-kubernetes-operator`
+  (and `imagePullSecrets` if the registry is private)
+- jobs: in each `FlinkDeployment` set `spec.image: <your-registry>/flink:2.3.1`
+  (or your custom image built `FROM` it)
 
 ## Step 4 — Install the operator
 

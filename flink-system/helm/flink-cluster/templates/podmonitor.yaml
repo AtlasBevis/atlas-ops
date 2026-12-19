@@ -1,0 +1,34 @@
+{{- $prom := .Values.metrics.prometheus -}}
+{{- if and $prom.enabled $prom.serviceMonitor.enabled }}
+# JobManager/TaskManager pods expose no Service for metrics, so this is a PodMonitor.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "flink-cluster.fullname" . }}
+  labels:
+    {{- include "flink-cluster.labels" . | nindent 4 }}
+    {{- with $prom.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app: {{ include "flink-cluster.fullname" . }}
+    matchExpressions:
+      - key: component
+        operator: In
+        values:
+          - jobmanager
+          - taskmanager
+  podMetricsEndpoints:
+    - port: metrics
+      interval: {{ $prom.serviceMonitor.interval }}
+      scrapeTimeout: {{ $prom.serviceMonitor.scrapeTimeout }}
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app]
+          action: replace
+          targetLabel: flink_deployment
+        - sourceLabels: [__meta_kubernetes_pod_label_component]
+          action: replace
+          targetLabel: component
+{{- end }}

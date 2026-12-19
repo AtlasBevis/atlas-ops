@@ -1,0 +1,75 @@
+{{- if .Values.sqlGateway.enabled }}
+{{- $name := printf "%s-sql-gateway" (include "flink-cluster.fullname" .) -}}
+{{- $gw := .Values.sqlGateway -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "flink-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sql-gateway
+spec:
+  replicas: {{ $gw.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: sql-gateway
+  template:
+    metadata:
+      labels:
+        {{- include "flink-cluster.labels" . | nindent 8 }}
+        app.kubernetes.io/component: sql-gateway
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: sql-gateway
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/opt/flink/bin/sql-gateway.sh", "start-foreground"]
+          args:
+            - -Dsql-gateway.endpoint.rest.address=0.0.0.0
+            - -Dsql-gateway.endpoint.rest.port={{ $gw.port }}
+            - -Dsql-gateway.session.idle-timeout={{ $gw.sessionIdleTimeout }}
+            # Submit to the session cluster's REST service.
+            - -Dexecution.target=remote
+            - -Drest.address={{ include "flink-cluster.restService" . }}
+            - -Drest.port=8081
+            # Jobs are compiled here: checkpointing / state / table.* from configs must apply to them.
+            {{- range $k, $v := include "flink-cluster.configs" . | fromYaml }}
+            - -D{{ $k }}={{ $v }}
+            {{- end }}
+          ports:
+            - name: rest
+              containerPort: {{ $gw.port }}
+          readinessProbe:
+            tcpSocket:
+              port: rest
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: rest
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            {{- toYaml $gw.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "flink-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sql-gateway
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: sql-gateway
+  ports:
+    - name: rest
+      port: {{ $gw.port }}
+      targetPort: rest
+{{- end }}
