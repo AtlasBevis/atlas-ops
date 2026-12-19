@@ -1,4 +1,4 @@
-FROM dockerhub.vietcredit.com.vn/dwh/flink:2.3.1-java17
+FROM flink:2.3.1-java17
 
 # Must match the base image tag above.
 ARG FLINK_VERSION=2.3.1

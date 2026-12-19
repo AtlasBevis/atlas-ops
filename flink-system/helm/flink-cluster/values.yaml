@@ -2,8 +2,8 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: dockerhub.vietcredit.com.vn/dwh/flink
-  tag: "2.3.1-1"
+  repository: flink
+  tag: "2.3.1-java17"
   pullPolicy: IfNotPresent
 imagePullSecrets:
   - name: dockerhub-regcred
@@ -28,6 +28,12 @@ taskManager:
   resource:
     cpu: 2
     memory: 4096m
+
+# Scheduling for JobManager/TaskManager pods (podTemplate). affinity goes through tpl.
+# Operator labels the pods app=<release>, component=jobmanager|taskmanager.
+nodeSelector: {}
+tolerations: []
+affinity: {}
 
 # Enabled: high-availability.type=kubernetes. Running jobs and the latest checkpoint survive a JobManager restart.
 ha:

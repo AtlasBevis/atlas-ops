@@ -1,0 +1,67 @@
+# Production overrides for flink-cluster. Install:
+#   helm upgrade --install flink-cluster ./flink-cluster -n flink-jobs -f flink-cluster/values-prod.yaml
+# Only keys that differ from values.yaml are here.
+
+image:
+  repository: flink
+  # Official image (Docker Hub).
+  tag: "2.3.1-java17"
+
+jobManager:
+  # 2 = one leader + one standby (needs ha.enabled). Failover in seconds instead of a pod restart.
+  replicas: 2
+  resource:
+    cpu: 1
+    memory: 2048m
+
+taskManager:
+  replicas: 2
+  slots: 4
+  resource:
+    cpu: 2
+    memory: 4096m
+
+# Spread JobManagers and TaskManagers over different nodes.
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app: '{{ include "flink-cluster.fullname" . }}'
+
+ha:
+  enabled: true
+  # Per-cluster path: never share HA metadata between clusters (other envs on the same MinIO included).
+  cluster-id: flink-cluster
+  storageDir: s3://flink/flink-cluster/ha
+
+s3:
+  endpoint: http://minio.minio.svc:9000
+  secret:
+    name: minio
+    accessKeyKey: access-key
+    secretKeyKey: secret-key
+
+metrics:
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      labels:
+        release: prometheus-stack
+
+sqlGateway:
+  enabled: true
+  # Sessions live in memory: keep 1 replica.
+  replicas: 1
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+
+sessionJobs: []

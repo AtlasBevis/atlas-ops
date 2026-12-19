@@ -2,6 +2,8 @@
 
 version: v1.21.4 (operator and cluster must use the same version)
 
+Migrating from Longhorn: see [MIGRATION.md](MIGRATION.md).
+
 Rook has 2 charts, install in this order:
 
 1. `rook-ceph`: operator and CRDs
@@ -23,7 +25,7 @@ Then copy `values.yaml` to `values-prod.yaml` in each chart folder.
 
 2. Install operator `rook-ceph`
 
-Settings to review in `rook-ceph/values-prod.yaml`: `resources`, `csi.enableRbdDriver`, `csi.enableCephfsDriver`, `monitoring.enabled`.
+Settings to review in `rook-ceph/values-prod.yaml`: `resources`, `imagePullSecrets` (secret must exist in `rook-system` first), `monitoring.enabled` (needs kube-prometheus-stack CRDs). CSI drivers are managed by the ceph-csi-operator subchart in v1.21.
 
 ```sh
 helm install rook-ceph ./rook-ceph \
